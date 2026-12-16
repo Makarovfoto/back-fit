@@ -73,7 +73,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
     block: 'main',
     roundInfo: `Раунд 1/${cfg.rounds}`,
     duration: 5,
-    image: firstItem ? firstItem.image : './assets/dead-bug.svg',
+    image: firstItem ? firstItem.image : './assets/dead-bug.webp',
     cue: firstItem ? firstItem.cue : 'Приготовьтесь к первому интервалу работы',
     voiceText: firstItem
       ? `Табата. Приготовьтесь. Первое упражнение: ${firstItem.name}.`
@@ -95,7 +95,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
         block: 'main',
         roundInfo: roundLabel,
         duration: cfg.workSec,
-        image: exItem ? exItem.image : './assets/glute-bridge.svg',
+        image: exItem ? exItem.image : './assets/glute-bridge.webp',
         cue: exItem ? exItem.cue : 'Работайте в ровном подконтрольном темпе',
         voiceText: exItem
           ? `${exItem.name}${exItem.sideTag ? ', ' + exItem.sideTag : ''}.`
@@ -115,7 +115,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
           block: 'main',
           roundInfo: roundLabel,
           duration: cfg.restSec,
-          image: nextItem ? nextItem.image : './assets/child-pose.svg',
+          image: nextItem ? nextItem.image : './assets/child-pose.webp',
           cue: nextItem ? nextItem.cue : 'Восстановите дыхание перед следующим интервалом',
           voiceText: nextItem ? `Отдых. Дальше: ${nextItem.name}.` : 'Отдых.',
         });
@@ -129,7 +129,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
           block: 'main',
           roundInfo: `Сет ${s + 1}/${cfg.sets}`,
           duration: cfg.setRestSec,
-          image: nextSetItem ? nextSetItem.image : './assets/child-pose.svg',
+          image: nextSetItem ? nextSetItem.image : './assets/child-pose.webp',
           cue: 'Сделайте несколько спокойных вдохов',
           voiceText: `Сет ${s} завершён. Отдых ${cfg.setRestSec} секунд.`,
         });

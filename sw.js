@@ -1,5 +1,5 @@
 // Offline-first Service Worker for Спина и Кор PWA
-const CACHE_NAME = 'backfit-pwa-v2';
+const CACHE_NAME = 'backfit-pwa-v3';
 
 const PRECACHE_ASSETS = [
   './',
@@ -16,15 +16,15 @@ const PRECACHE_ASSETS = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/apple-touch-icon.png',
-  './assets/cat-cow.svg',
-  './assets/figure-four.svg',
-  './assets/pelvic-tilt.svg',
-  './assets/glute-bridge.svg',
-  './assets/dead-bug.svg',
-  './assets/bird-dog.svg',
-  './assets/side-plank.svg',
-  './assets/hip-flexor-lunge.svg',
-  './assets/child-pose.svg',
+  './assets/cat-cow.webp',
+  './assets/figure-four.webp',
+  './assets/pelvic-tilt.webp',
+  './assets/glute-bridge.webp',
+  './assets/dead-bug.webp',
+  './assets/bird-dog.webp',
+  './assets/side-plank.webp',
+  './assets/hip-flexor-lunge.webp',
+  './assets/child-pose.webp',
 ];
 
 self.addEventListener('install', (event) => {
