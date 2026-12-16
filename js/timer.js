@@ -29,9 +29,12 @@ export function getExerciseDuration(exId, settings) {
   if (!ex) return 30;
   const override = settings.durationOverrides?.[exId];
   if (typeof override === 'number' && override >= 10) return override;
+  const preset = ROUTINE_PRESETS[settings.presetId] || ROUTINE_PRESETS.standard;
   if (exId === 'side-plank') {
-    const preset = ROUTINE_PRESETS[settings.presetId] || ROUTINE_PRESETS.standard;
     return preset.sidePlankSec;
+  }
+  if (exId === 'forearm-plank' && typeof preset.plankSec === 'number') {
+    return preset.plankSec;
   }
   return ex.defaultDuration;
 }
@@ -48,7 +51,7 @@ export function buildComplexQueue(settings) {
   const pushExercise = (exId, roundIdx, totalRounds) => {
     const ex = EXERCISES[exId];
     const dur = getExerciseDuration(exId, settings);
-    const cue =
+    const baseCue =
       exId === 'side-plank'
         ? settings.sidePlankMode === 'full'
           ? ex.cueFull
@@ -56,41 +59,48 @@ export function buildComplexQueue(settings) {
         : ex.cue;
 
     if (ex.bilateral) {
+      const leftCue = ex.sideCueLeft || baseCue;
+      const rightCue = ex.sideCueRight || baseCue;
+      const leftLabel = ex.sideLabelLeft || 'Левая сторона';
+      const rightLabel = ex.sideLabelRight || 'Правая сторона';
+      const leftVoice = ex.voiceLeft || `${ex.voiceCue} Левая сторона.`;
+      const rightVoice = ex.voiceRight || `${ex.name}. Правая сторона.`;
+
       steps.push({
         type: 'work',
         exerciseId: ex.id,
         title: ex.name,
-        sideLabel: 'Левая сторона',
+        sideLabel: leftLabel,
         block: ex.block,
         roundInfo: totalRounds > 1 ? `Круг ${roundIdx}/${totalRounds}` : null,
         duration: dur,
         image: ex.image,
-        cue,
-        voiceText: ex.voiceCue + ' Левая сторона.',
+        cue: leftCue,
+        voiceText: leftVoice,
       });
       steps.push({
         type: 'switch',
         exerciseId: ex.id,
         title: 'Смена стороны',
-        sideLabel: 'Перейдите на правую сторону',
+        sideLabel: `Переход: ${rightLabel.toLowerCase()}`,
         block: ex.block,
         roundInfo: totalRounds > 1 ? `Круг ${roundIdx}/${totalRounds}` : null,
         duration: ex.switchSec || 5,
         image: ex.image,
-        cue: `Готовим правую сторону · ${ex.name}`,
-        voiceText: 'Смена стороны. Правая сторона.',
+        cue: rightCue,
+        voiceText: 'Смена стороны.',
       });
       steps.push({
         type: 'work',
         exerciseId: ex.id,
         title: ex.name,
-        sideLabel: 'Правая сторона',
+        sideLabel: rightLabel,
         block: ex.block,
         roundInfo: totalRounds > 1 ? `Круг ${roundIdx}/${totalRounds}` : null,
         duration: dur,
         image: ex.image,
-        cue,
-        voiceText: `${ex.name}. Правая сторона.`,
+        cue: rightCue,
+        voiceText: rightVoice,
       });
     } else {
       steps.push({
@@ -102,7 +112,7 @@ export function buildComplexQueue(settings) {
         roundInfo: totalRounds > 1 ? `Круг ${roundIdx}/${totalRounds}` : null,
         duration: dur,
         image: ex.image,
-        cue,
+        cue: baseCue,
         voiceText: ex.voiceCue,
       });
     }
@@ -123,7 +133,7 @@ export function buildComplexQueue(settings) {
     voiceText: `Приготовьтесь. Первое упражнение: ${firstEx.name}.`,
   });
 
-  // Warmup
+  // Warmup (short 8s transitions so flow stays brisk)
   WARMUP_ORDER.forEach((exId, idx) => {
     pushExercise(exId, 1, 1);
     const nextId = idx < WARMUP_ORDER.length - 1 ? WARMUP_ORDER[idx + 1] : MAIN_ORDER[0];
@@ -135,7 +145,7 @@ export function buildComplexQueue(settings) {
       sideLabel: `Дальше: ${nextEx.name}`,
       block: nextEx.block,
       roundInfo: null,
-      duration: idx === WARMUP_ORDER.length - 1 ? 15 : 10,
+      duration: 8,
       image: nextEx.image,
       cue: nextEx.cue,
       voiceText: `Переход. Дальше: ${nextEx.name}.`,
@@ -205,7 +215,7 @@ export function buildComplexQueue(settings) {
         sideLabel: `Дальше: ${nextEx.name}`,
         block: 'cooldown',
         roundInfo: null,
-        duration: 10,
+        duration: 8,
         image: nextEx.image,
         cue: nextEx.cue,
         voiceText: `Дальше: ${nextEx.name}.`,
@@ -443,84 +453,66 @@ export class WorkoutPlayer {
   }
 
   next() {
-    const curr = this.steps[this.index];
     const spent = Math.max(0, Math.round((this.stepDurationMs - this.remainingMs) / 1000));
     this.activeElapsedSec += spent;
     if (this.index + 1 >= this.steps.length) {
       this._finish();
     } else {
       this._enterStep(this.index + 1);
-      if (this.paused) {
-        this.paused = false;
-        wakeLock.acquire();
-        this._startLoop();
-      }
     }
-    return curr;
   }
 
   prev() {
-    const elapsedInStep = this.stepDurationMs - this.remainingMs;
-    if (elapsedInStep > 3000 || this.index === 0) {
-      this._enterStep(this.index);
-    } else {
+    if (this.index > 0) {
       this._enterStep(this.index - 1);
+    } else {
+      this._enterStep(0);
     }
-    if (this.paused) {
-      this.paused = false;
-      wakeLock.acquire();
-      this._startLoop();
-    }
-  }
-
-  destroy() {
-    this._stopLoop();
-    stopSpeech();
-    wakeLock.release();
-  }
-
-  _finish() {
-    this._stopLoop();
-    wakeLock.release();
-    playComplete();
-    speak('Тренировка завершена! Отличная работа, крестец и спина скажут спасибо.');
-    const durationSec = Math.max(this.activeElapsedSec, Math.round((Date.now() - this.startedAt) / 1000));
-    this.onFinish?.({
-      mode: this.mode,
-      presetId: this.presetId,
-      presetName: this.presetName,
-      durationSec,
-      stepsCount: this.steps.length,
-    });
   }
 
   _emitRender() {
     const step = this.steps[this.index];
     const nextStep = this.steps[this.index + 1] || null;
-    const futureRemaining = this.steps
-      .slice(this.index + 1)
-      .reduce((acc, s) => acc + s.duration, 0);
-    const totalRemainingSec = Math.ceil(this.remainingMs / 1000) + futureRemaining;
-    const totalDurationSec = sumStepsDuration(this.steps);
-    const overallProgress =
-      totalDurationSec > 0
-        ? Math.min(1, Math.max(0, (totalDurationSec - totalRemainingSec) / totalDurationSec))
-        : 0;
-    const stepProgress =
-      this.stepDurationMs > 0
-        ? Math.min(1, Math.max(0, 1 - this.remainingMs / this.stepDurationMs))
-        : 1;
+    const secLeft = Math.ceil(this.remainingMs / 1000);
+    const stepProgress = 1 - this.remainingMs / Math.max(1, this.stepDurationMs);
+
+    const remainingTotalSec =
+      this.remainingMs / 1000 +
+      this.steps.slice(this.index + 1).reduce((sum, s) => sum + s.duration, 0);
+    const totalSec = sumStepsDuration(this.steps);
+    const overallProgress = Math.min(1, Math.max(0, 1 - remainingTotalSec / Math.max(1, totalSec)));
 
     this.onRender?.({
       step,
       nextStep,
       index: this.index,
       totalSteps: this.steps.length,
-      secLeft: Math.ceil(this.remainingMs / 1000),
-      stepProgress,
+      secLeft,
+      stepProgress: Math.min(1, Math.max(0, stepProgress)),
       overallProgress,
-      totalRemainingSec,
+      totalRemainingSec: remainingTotalSec,
       paused: this.paused,
     });
+  }
+
+  _finish() {
+    this._stopLoop();
+    wakeLock.release();
+    stopSpeech();
+    playComplete();
+
+    const durationSec = Math.max(60, this.activeElapsedSec);
+    this.onFinish?.({
+      mode: this.mode,
+      presetId: this.presetId,
+      presetName: this.presetName,
+      durationSec,
+    });
+  }
+
+  destroy() {
+    this._stopLoop();
+    wakeLock.release();
+    stopSpeech();
   }
 }

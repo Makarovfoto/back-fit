@@ -1,5 +1,5 @@
 // Offline-first Service Worker for Спина и Кор PWA
-const CACHE_NAME = 'backfit-pwa-v3';
+const CACHE_NAME = 'backfit-pwa-v4';
 
 const PRECACHE_ASSETS = [
   './',
@@ -9,6 +9,7 @@ const PRECACHE_ASSETS = [
   './js/app.js',
   './js/exercises.js',
   './js/rewards.js',
+  './js/avatar.js',
   './js/audio.js',
   './js/timer.js',
   './js/tabata.js',
@@ -20,8 +21,10 @@ const PRECACHE_ASSETS = [
   './assets/figure-four.webp',
   './assets/pelvic-tilt.webp',
   './assets/glute-bridge.webp',
+  './assets/crunches.webp',
   './assets/dead-bug.webp',
   './assets/bird-dog.webp',
+  './assets/forearm-plank.webp',
   './assets/side-plank.webp',
   './assets/hip-flexor-lunge.webp',
   './assets/child-pose.webp',

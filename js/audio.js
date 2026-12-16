@@ -1,10 +1,16 @@
-// Web Audio API sound synthesizer (4 selectable sound packs) & iOS-safe Russian SpeechSynthesis
+// Web Audio API sound synthesizer (4 selectable sound packs) & iOS-safe male-first Russian SpeechSynthesis
 
 import { getState } from './storage.js';
 
 let audioCtx = null;
 let ruVoice = null;
 let speakTimer = null;
+let voicesChangeListeners = [];
+
+const MALE_VOICE_RE =
+  /yuri|юрий|dmitr|дмитр|pavel|павел|maxim|максим|boris|борис|alekse|алексе|igor|игорь|nikol|никол|serge|серге|artem|артем|\bmale\b|ru-ru-x-rud|ru-ru-x-ruf/i;
+const FEMALE_VOICE_RE =
+  /milena|милена|katya|катя|irina|ирина|svetlana|светлана|elena|елена|tatyana|татьяна|dariya|дарья|olga|ольга|marina|марина|anna|анна|female|ru-ru-x-ruc|ru-ru-x-rue/i;
 
 function ensureCtx() {
   if (typeof window === 'undefined') return null;
@@ -29,23 +35,69 @@ function canPlaySound(forceSound = false) {
   return Boolean(getState().audio?.sound);
 }
 
-function pickRussianVoice() {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+export function isMaleVoiceName(name = '') {
+  return MALE_VOICE_RE.test(name);
+}
+
+export function isFemaleVoiceName(name = '') {
+  return FEMALE_VOICE_RE.test(name);
+}
+
+export function getRussianVoices() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
   const voices = window.speechSynthesis.getVoices() || [];
-  if (!voices.length) return null;
-  const ruVoices = voices.filter((v) =>
-    v.lang && v.lang.toLowerCase().startsWith('ru')
+  return voices
+    .filter((v) => v.lang && v.lang.toLowerCase().startsWith('ru'))
+    .map((v) => ({
+      voice: v,
+      name: v.name,
+      lang: v.lang,
+      isMale: MALE_VOICE_RE.test(v.name),
+      isFemale: FEMALE_VOICE_RE.test(v.name),
+    }));
+}
+
+export function onVoicesUpdated(cb) {
+  if (typeof cb === 'function') {
+    voicesChangeListeners.push(cb);
+  }
+}
+
+export function pickRussianVoice(preferredName = null) {
+  const ruList = getRussianVoices();
+  if (!ruList.length) return null;
+
+  const targetName = preferredName ?? getState().audio?.voiceName ?? 'auto';
+  if (targetName && targetName !== 'auto') {
+    const exact = ruList.find((v) => v.name === targetName);
+    if (exact) return exact.voice;
+  }
+
+  // Male-first priority order
+  const premiumMale = ruList.find(
+    (v) => v.isMale && /premium|enhanced|улучш|премиум|dmitr|дмитр|google/i.test(v.name)
   );
-  if (!ruVoices.length) return null;
-  return (
-    ruVoices.find((v) => /milena|yuri|katya|irina|google/i.test(v.name)) ||
-    ruVoices[0]
-  );
+  if (premiumMale) return premiumMale.voice;
+
+  const anyMale = ruList.find((v) => v.isMale);
+  if (anyMale) return anyMale.voice;
+
+  const nonFemale = ruList.find((v) => !v.isFemale);
+  if (nonFemale) return nonFemale.voice;
+
+  return ruList[0].voice;
 }
 
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   window.speechSynthesis.onvoiceschanged = () => {
     ruVoice = pickRussianVoice();
+    voicesChangeListeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {
+        // Ignore
+      }
+    });
   };
 }
 
@@ -192,7 +244,6 @@ export function playTick(secondsLeft = 3, packOverride = null, forceSound = fals
 export function playWarn10(packOverride = null, forceSound = false) {
   const pack = activePack(packOverride);
   if (pack === 'boxing') {
-    // 3 sharp wooden clapper knocks like last 10s in boxing
     [0, 0.11, 0.22].forEach((d) => {
       noiseBurst({ duration: 0.038, filterFreq: 1350, q: 5, gain: 0.24, delay: d, forceSound });
       tone({ freq: 950, endFreq: 380, duration: 0.045, type: 'triangle', gain: 0.2, delay: d, forceSound });
@@ -205,12 +256,10 @@ export function playWarn10(packOverride = null, forceSound = false) {
     return;
   }
   if (pack === 'zen') {
-    // Soft double bamboo tap
     tone({ freq: 528, endFreq: 310, duration: 0.07, type: 'sine', gain: 0.16, delay: 0, forceSound });
     tone({ freq: 660, endFreq: 390, duration: 0.07, type: 'sine', gain: 0.15, delay: 0.11, forceSound });
     return;
   }
-  // default sport double cue
   tone({ freq: 540, duration: 0.07, type: 'triangle', gain: 0.18, delay: 0, forceSound });
   tone({ freq: 680, duration: 0.08, type: 'triangle', gain: 0.18, delay: 0.09, forceSound });
 }
@@ -378,12 +427,18 @@ export function speak(text, { force = false } = {}) {
   // Defer 60ms after cancel() to avoid iOS Safari dropping the next utterance
   speakTimer = setTimeout(() => {
     try {
-      if (!ruVoice) ruVoice = pickRussianVoice();
+      const selectedVoice = pickRussianVoice(audio.voiceName);
+      ruVoice = selectedVoice;
       const utt = new SpeechSynthesisUtterance(text);
       utt.lang = 'ru-RU';
-      if (ruVoice) utt.voice = ruVoice;
+      if (selectedVoice) utt.voice = selectedVoice;
       utt.rate = 1.0;
-      utt.pitch = 1.0;
+      const isFallbackFemale =
+        (audio.voiceName || 'auto') === 'auto' &&
+        selectedVoice &&
+        isFemaleVoiceName(selectedVoice.name) &&
+        !isMaleVoiceName(selectedVoice.name);
+      utt.pitch = isFallbackFemale ? 0.85 : 1.0;
       utt.volume = 0.95;
       window.speechSynthesis.speak(utt);
     } catch {
@@ -395,7 +450,7 @@ export function speak(text, { force = false } = {}) {
 export function testAudioAndVoice() {
   unlockAudio();
   playStart(null, true);
-  speak('Звук и голосовой тренер работают отлично. Поехали на коврик!', { force: true });
+  speak('Звук и мужской диктор настроены. Вперёд на коврик!', { force: true });
 }
 
 export function previewSoundPack(packId) {

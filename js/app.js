@@ -26,6 +26,8 @@ import {
   buyStreakFreeze,
   buyOrEquipTheme,
   buyOrEquipSoundPack,
+  buyNextSecretUpgrade,
+  toggleAvatarItemVisibility,
 } from './storage.js';
 import {
   BADGES,
@@ -37,9 +39,20 @@ import {
   getThemeById,
 } from './rewards.js';
 import {
+  AVATAR_TIERS,
+  AVATAR_TOTAL,
+  AVATAR_UPGRADES,
+  getAvatarStage,
+  getNextLockedUpgrade,
+  renderAvatarSceneSVG,
+} from './avatar.js';
+import {
   unlockAudio,
   testAudioAndVoice,
   previewSoundPack,
+  getRussianVoices,
+  onVoicesUpdated,
+  playComplete,
 } from './audio.js';
 import {
   getExerciseDuration,
@@ -72,6 +85,7 @@ const FEELING_LABELS = {
 };
 
 let activeTab = 'home';
+let activeShopPane = 'avatar';
 let activeSheetExerciseId = null;
 let activePlayer = null;
 let lastCompletedEntryId = null;
@@ -83,6 +97,12 @@ const $ = (id) => document.getElementById(id);
 
 function registerSW() {
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing || activePlayer) return;
+      refreshing = true;
+      window.location.reload();
+    });
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
     });
@@ -188,8 +208,9 @@ function renderHomeTab() {
     freezeChip.hidden = true;
   }
 
+  const totalExercises = WARMUP_ORDER.length + MAIN_ORDER.length + COOLDOWN_ORDER.length;
   $('hero-total-time').textContent = `~${formatMinutesText(totalSec)}`;
-  $('hero-meta-text').textContent = `9 упражнений · ${preset.rounds} ${
+  $('hero-meta-text').textContent = `${totalExercises} упражнений · ${preset.rounds} ${
     preset.rounds === 1 ? 'круг' : 'круга'
   } основного блока · отдых ${preset.restSec}с`;
 
@@ -435,6 +456,137 @@ function notifyNewUnlocks(result) {
   }
 }
 
+function openSecretRevealModal(item) {
+  const tierMeta = AVATAR_TIERS[item.tier] || AVATAR_TIERS.common;
+  $('secret-reveal-tier').textContent = `${tierMeta.short} · СЕКРЕТ #${String(item.num).padStart(2, '0')}`;
+  $('secret-reveal-icon').textContent = item.icon;
+  $('secret-reveal-title').textContent = item.name;
+  $('secret-reveal-desc').textContent = item.desc;
+  $('secret-reveal-modal').hidden = false;
+}
+
+function handleBuyNextSecret() {
+  unlockAudio();
+  const res = buyNextSecretUpgrade();
+  if (!res.ok) {
+    showToast(res.reason);
+    return;
+  }
+  playComplete(null, true);
+  openSecretRevealModal(res.item);
+  notifyNewUnlocks(res);
+  renderShopTab();
+  renderHomeTab();
+}
+
+function renderAvatarSection(eco) {
+  const unlockedIds = eco.unlockedAvatarItems || [];
+  const unlockedSet = new Set(unlockedIds);
+  const hiddenSet = new Set(eco.hiddenAvatarItems || []);
+  const visibleIds = unlockedIds.filter((id) => !hiddenSet.has(id));
+  const stage = getAvatarStage(unlockedIds.length);
+  const nextItem = getNextLockedUpgrade(unlockedIds);
+
+  $('avatar-stage-title').textContent = stage.title;
+  $('avatar-count-pill').textContent = `${unlockedIds.length} / ${AVATAR_TOTAL}`;
+  $('avatar-svg-box').innerHTML = renderAvatarSceneSVG(visibleIds);
+
+  const ctaWrap = $('avatar-next-cta-wrap');
+  if (!nextItem) {
+    ctaWrap.innerHTML = `
+      <div class="avatar-next-box">
+        <div class="avatar-next-info">
+          <div class="avatar-next-title">Коллекция собрана!</div>
+          <div class="avatar-next-sub">Нажимай на любой предмет ниже, чтобы снимать или надевать его на атлета.</div>
+        </div>
+      </div>
+    `;
+  } else {
+    const tierMeta = AVATAR_TIERS[nextItem.tier];
+    const canAfford = eco.sparks >= nextItem.price;
+    ctaWrap.innerHTML = `
+      <div class="avatar-next-box">
+        <div class="avatar-next-info">
+          <div class="avatar-next-title">Секрет #${String(nextItem.num).padStart(2, '0')} · ${tierMeta.short}</div>
+          <div class="avatar-next-sub">Что внутри — тайна до покупки</div>
+        </div>
+        <button type="button" class="btn-buy" id="btn-buy-next-secret" ${canAfford ? '' : 'disabled'}>
+          Открыть · ${nextItem.price} ⚡
+        </button>
+      </div>
+    `;
+    $('btn-buy-next-secret')?.addEventListener('click', handleBuyNextSecret);
+  }
+
+  // Strictly NO secret names, icons, or descriptions rendered for locked slots
+  const tiersEl = $('avatar-tiers-list');
+  const tierOrder = ['common', 'rare', 'epic', 'legendary'];
+  tiersEl.innerHTML = tierOrder
+    .map((tierKey) => {
+      const tier = AVATAR_TIERS[tierKey];
+      const items = AVATAR_UPGRADES.filter((u) => u.tier === tierKey);
+      const unlockedInTier = items.filter((u) => unlockedSet.has(u.id)).length;
+      const slotsHtml = items
+        .map((item) => {
+          const isUnlocked = unlockedSet.has(item.id);
+          if (!isUnlocked) {
+            const isNext = nextItem && nextItem.id === item.id;
+            const canBuy = isNext && eco.sparks >= item.price;
+            return `
+              <button
+                type="button"
+                class="secret-slot locked ${isNext ? 'next-up' : ''}"
+                ${isNext && canBuy ? 'data-buy-secret="1"' : 'disabled'}
+                aria-label="Секретный апгрейд номер ${item.num}"
+              >
+                <span class="secret-num">СЕКРЕТ #${String(item.num).padStart(2, '0')}</span>
+                <span class="secret-qmark">?</span>
+                <span class="secret-price">${item.price} ⚡</span>
+              </button>
+            `;
+          }
+          const isHidden = hiddenSet.has(item.id);
+          return `
+            <button
+              type="button"
+              class="secret-slot unlocked ${isHidden ? 'is-hidden' : ''}"
+              data-toggle-avatar="${item.id}"
+              title="Нажми, чтобы ${isHidden ? 'надеть' : 'снять'}"
+            >
+              <span class="secret-icon">${item.icon}</span>
+              <span class="secret-name">${item.name}</span>
+              <span class="secret-vis-tag">${isHidden ? 'СКРЫТО' : 'НАДЕТО'}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="card secret-tier-card">
+          <div class="secret-tier-head">
+            <span class="card-title">${tier.label}</span>
+            <span class="secret-tier-badge" style="color:${tier.color}">${unlockedInTier} / ${items.length}</span>
+          </div>
+          <div class="secret-grid">${slotsHtml}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  tiersEl.querySelectorAll('[data-buy-secret]').forEach((btn) => {
+    btn.addEventListener('click', handleBuyNextSecret);
+  });
+
+  tiersEl.querySelectorAll('[data-toggle-avatar]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = toggleAvatarItemVisibility(btn.dataset.toggleAvatar);
+      if (res.ok) {
+        renderShopTab();
+      }
+    });
+  });
+}
+
 function renderShopTab() {
   const state = getState();
   const eco = state.economy;
@@ -449,6 +601,19 @@ function renderShopTab() {
     ? `ДО ${rank.next.tag}: ${rank.sparksToNext} ⚡`
     : 'МАКСИМАЛЬНЫЙ УРОВЕНЬ';
   $('shop-rank-fill').style.width = `${rank.progressPct}%`;
+
+  const unlockedCount = (eco.unlockedAvatarItems || []).length;
+  $('shop-subtabs').querySelectorAll('.seg-btn').forEach((btn) => {
+    const pane = btn.dataset.shopPane;
+    btn.classList.toggle('active', pane === activeShopPane);
+    if (pane === 'avatar') {
+      btn.textContent = `Атлет (${unlockedCount}/${AVATAR_TOTAL})`;
+    }
+  });
+  $('shop-pane-avatar').hidden = activeShopPane !== 'avatar';
+  $('shop-pane-tuning').hidden = activeShopPane !== 'tuning';
+
+  renderAvatarSection(eco);
 
   // Streak Freeze
   const canBuyFreeze = eco.freezes < FREEZE_ITEM.maxStock && eco.sparks >= FREEZE_ITEM.price;
@@ -584,6 +749,28 @@ function renderShopTab() {
   });
 }
 
+function populateVoiceSelect() {
+  const selectEl = $('voice-select');
+  if (!selectEl) return;
+  const current = getState().audio?.voiceName || 'auto';
+  const voices = getRussianVoices();
+
+  const options = ['<option value="auto">Авто (мужской приоритет)</option>'];
+  voices.forEach((v) => {
+    const tag = v.isMale ? '♂ мужской' : v.isFemale ? '♀ женский' : 'голос';
+    const selected = v.name === current ? 'selected' : '';
+    const safeName = v.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    options.push(`<option value="${safeName}" ${selected}>${safeName} (${tag})</option>`);
+  });
+
+  selectEl.innerHTML = options.join('');
+  if (current !== 'auto' && !voices.some((v) => v.name === current)) {
+    selectEl.value = 'auto';
+  } else {
+    selectEl.value = current;
+  }
+}
+
 // ---------- Progress Tab ----------
 function renderProgressTab() {
   const state = getState();
@@ -593,6 +780,7 @@ function renderProgressTab() {
 
   syncHeaderEconomy();
   syncAudioUI();
+  populateVoiceSelect();
 
   $('rank-card').innerHTML = `
     <div class="rank-head">
@@ -828,7 +1016,7 @@ function handleWorkoutFinish(summary) {
     </div>
   `;
 
-  $('checkin-reward-hint').textContent = '+10 ⚡';
+  $('checkin-reward-hint').textContent = '+5 ⚡';
   document.querySelectorAll('.checkin-btn').forEach((b) => b.classList.remove('active'));
   $('complete-overlay').hidden = false;
   launchConfetti();
@@ -895,6 +1083,24 @@ function bindEvents() {
 
   // Header sparks pill -> Shop tab
   $('btn-sparks-pill').addEventListener('click', () => switchTab('shop'));
+
+  // Shop subtabs (Атлет / Тюнинг)
+  $('shop-subtabs').querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeShopPane = btn.dataset.shopPane;
+      renderShopTab();
+    });
+  });
+
+  // Secret reveal modal close
+  $('btn-secret-reveal-ok').addEventListener('click', () => {
+    $('secret-reveal-modal').hidden = true;
+  });
+  $('secret-reveal-modal').addEventListener('click', (e) => {
+    if (e.target === $('secret-reveal-modal')) {
+      $('secret-reveal-modal').hidden = true;
+    }
+  });
 
   // Audio quick toggles
   $('btn-quick-sound').addEventListener('click', () => {
@@ -1045,7 +1251,7 @@ function bindEvents() {
         setWorkoutFeeling(lastCompletedEntryId, btn.dataset.feeling);
         const reward = grantCheckinReward(lastCompletedEntryId);
         if (reward.awarded > 0) {
-          $('checkin-reward-hint').textContent = '✓ +10 ⚡ начислено';
+          $('checkin-reward-hint').textContent = '✓ +5 ⚡ начислено';
           syncHeaderEconomy();
           notifyNewUnlocks(reward);
         }
@@ -1079,6 +1285,13 @@ function bindEvents() {
   $('btn-test-audio').addEventListener('click', () => {
     testAudioAndVoice();
   });
+
+  $('voice-select').addEventListener('change', (e) => {
+    unlockAudio();
+    updateAudioSettings({ voiceName: e.target.value });
+    testAudioAndVoice();
+  });
+  onVoicesUpdated(populateVoiceSelect);
 
   $('btn-reset-durations').addEventListener('click', () => {
     resetDurations();

@@ -61,8 +61,8 @@
           </div>
 
           <div class="hero-metrics">
-            <div class="hero-time" id="hero-total-time">~14 мин</div>
-            <div class="hero-meta" id="hero-meta-text">9 упражнений · 2 круга основного блока</div>
+            <div class="hero-time" id="hero-total-time">~16 мин</div>
+            <div class="hero-meta" id="hero-meta-text">11 упражнений · 2 круга основного блока</div>
           </div>
 
           <div class="hero-cycle-row">
@@ -128,7 +128,7 @@
         <div class="card">
           <div class="section-head">
             <h3 class="card-title">Настройка интервалов</h3>
-            <span class="label-mono">+35 ⚡ ЗА СЕССИЮ</span>
+            <span class="label-mono">+20 ⚡ ЗА СЕССИЮ</span>
           </div>
           <div class="stepper-grid" id="tabata-steppers"></div>
         </div>
@@ -136,7 +136,7 @@
         <div class="card">
           <div>
             <h3 class="card-title">Режим Табаты</h3>
-            <p class="card-sub">Чередовать безопасные упражнения (мост, жук, птица-собака, боковая планка) или крутить чистый таймер</p>
+            <p class="card-sub">Чередовать безопасные упражнения (мост, скручивания, жук, птица-собака, планка и боковая планка) или крутить чистый таймер</p>
           </div>
           <div class="segmented" id="tabata-mode-switch">
             <button type="button" class="seg-btn" data-mode="exercises">С упражнениями</button>
@@ -172,28 +172,51 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="section-head">
-            <h3 class="card-title">Страховка серии</h3>
-            <span class="label-mono">DUOLINGO-ЩИТ</span>
-          </div>
-          <div id="shop-freeze-box"></div>
+        <div class="segmented" id="shop-subtabs" role="tablist" aria-label="Разделы Лавки">
+          <button type="button" class="seg-btn active" data-shop-pane="avatar">Атлет · Секреты</button>
+          <button type="button" class="seg-btn" data-shop-pane="tuning">Тюнинг и защита</button>
         </div>
 
-        <div class="card">
-          <div class="section-head">
-            <h3 class="card-title">Звуковые паки таймера</h3>
-            <span class="label-mono">WEB AUDIO</span>
+        <div id="shop-pane-avatar" class="shop-pane">
+          <div class="card avatar-stage-card">
+            <div class="section-head">
+              <div>
+                <span class="hero-kicker">ВИРТУАЛЬНЫЙ АТЛЕТ</span>
+                <h3 class="card-title" id="avatar-stage-title">Новичок на коврике</h3>
+              </div>
+              <span class="avatar-count-pill" id="avatar-count-pill">0 / 24</span>
+            </div>
+            <div class="avatar-svg-wrap" id="avatar-svg-box"></div>
+            <div id="avatar-next-cta-wrap" class="avatar-next-cta-wrap"></div>
           </div>
-          <div id="shop-sounds-list" class="shop-list"></div>
+
+          <div id="avatar-tiers-list" class="avatar-tiers-list"></div>
         </div>
 
-        <div class="card">
-          <div class="section-head">
-            <h3 class="card-title">Темы оформления</h3>
-            <span class="label-mono">5 СТИЛЕЙ</span>
+        <div id="shop-pane-tuning" class="shop-pane" hidden>
+          <div class="card">
+            <div class="section-head">
+              <h3 class="card-title">Страховка серии</h3>
+              <span class="label-mono">DUOLINGO-ЩИТ</span>
+            </div>
+            <div id="shop-freeze-box"></div>
           </div>
-          <div id="shop-themes-list" class="shop-list"></div>
+
+          <div class="card">
+            <div class="section-head">
+              <h3 class="card-title">Звуковые паки таймера</h3>
+              <span class="label-mono">WEB AUDIO</span>
+            </div>
+            <div id="shop-sounds-list" class="shop-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <h3 class="card-title">Темы оформления</h3>
+              <span class="label-mono">5 СТИЛЕЙ</span>
+            </div>
+            <div id="shop-themes-list" class="shop-list"></div>
+          </div>
         </div>
       </section>
 
@@ -206,7 +229,7 @@
         <div class="card">
           <div class="section-head">
             <h3 class="card-title">Медали дисциплины</h3>
-            <span class="label-mono" id="badges-counter">0 / 10</span>
+            <span class="label-mono" id="badges-counter">0 / 12</span>
           </div>
           <div class="badges-grid" id="badges-grid"></div>
         </div>
@@ -243,6 +266,16 @@
               <div class="setting-desc">Двойной клик или боксёрская колотушка перед финишем подхода</div>
             </div>
             <button type="button" class="btn-secondary" id="toggle-warn10-setting">Вкл</button>
+          </div>
+
+          <div class="setting-row setting-row-col">
+            <div>
+              <div class="setting-name">Голос диктора</div>
+              <div class="setting-desc" id="voice-hint">Приоритет мужского голоса. На iPhone мужской голос «Юрий» можно скачать в Настройки → Универсальный доступ → Устный контент → Голоса → Русский</div>
+            </div>
+            <select id="voice-select" class="voice-select" aria-label="Голос диктора">
+              <option value="auto">Авто (мужской)</option>
+            </select>
           </div>
 
           <div class="setting-row">
@@ -430,6 +463,17 @@
     </div>
   </div>
 
+  <!-- Secret Upgrade Reveal Modal -->
+  <div id="secret-reveal-modal" class="modal-backdrop" hidden>
+    <div class="modal-card secret-reveal-card" role="dialog" aria-modal="true" aria-labelledby="secret-reveal-title">
+      <div class="secret-reveal-tier" id="secret-reveal-tier">ТИР 1 · БАЗА</div>
+      <div class="secret-reveal-icon" id="secret-reveal-icon">🎁</div>
+      <h3 id="secret-reveal-title">Секрет открыт!</h3>
+      <p id="secret-reveal-desc"></p>
+      <button type="button" class="btn-primary" id="btn-secret-reveal-ok">Круто, надеть!</button>
+    </div>
+  </div>
+
   <!-- Completion & Sacrum Check-in Screen -->
   <div id="complete-overlay" class="complete-overlay" hidden>
     <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
@@ -446,7 +490,7 @@
       <div class="checkin-box">
         <div class="checkin-head">
           <span class="checkin-title">Как сейчас крестец?</span>
-          <span class="checkin-reward-hint" id="checkin-reward-hint">+10 ⚡</span>
+          <span class="checkin-reward-hint" id="checkin-reward-hint">+5 ⚡</span>
         </div>
         <div class="checkin-buttons" id="checkin-buttons">
           <button type="button" class="checkin-btn" data-feeling="better">😌 Легче</button>

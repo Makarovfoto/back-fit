@@ -9,6 +9,12 @@ import {
   getThemeById,
   getWorkoutBaseSparks,
 } from './rewards.js';
+import {
+  AVATAR_TOTAL,
+  AVATAR_UPGRADES,
+  getAvatarUpgradeById,
+  getNextLockedUpgrade,
+} from './avatar.js';
 
 const STORAGE_KEY = 'backfit_v1_state';
 
@@ -23,6 +29,8 @@ const DEFAULT_ECONOMY = {
   activeSoundPack: 'default',
   unlockedBadges: [],
   claimedStreakMilestones: [],
+  unlockedAvatarItems: [],
+  hiddenAvatarItems: [],
   purchasesCount: 0,
 };
 
@@ -34,6 +42,7 @@ const DEFAULT_STATE = {
   audio: {
     sound: true,
     voice: true,
+    voiceName: 'auto',
     metronome: false,
     warn10: true,
   },
@@ -68,6 +77,13 @@ function mergeEconomy(rawEco = {}) {
   eco.unlockedBadges = Array.isArray(eco.unlockedBadges) ? [...new Set(eco.unlockedBadges)] : [];
   eco.claimedStreakMilestones = Array.isArray(eco.claimedStreakMilestones)
     ? [...new Set(eco.claimedStreakMilestones)]
+    : [];
+  const validIds = new Set(AVATAR_UPGRADES.map((u) => u.id));
+  eco.unlockedAvatarItems = Array.isArray(eco.unlockedAvatarItems)
+    ? [...new Set(eco.unlockedAvatarItems)].filter((id) => validIds.has(id))
+    : [];
+  eco.hiddenAvatarItems = Array.isArray(eco.hiddenAvatarItems)
+    ? [...new Set(eco.hiddenAvatarItems)].filter((id) => eco.unlockedAvatarItems.includes(id))
     : [];
   eco.purchasesCount = Math.max(0, Number(eco.purchasesCount) || 0);
   return eco;
@@ -247,7 +263,6 @@ export function computeStats() {
   const totalMinutes = Math.round(
     history.reduce((sum, item) => sum + (item.durationSec || 0), 0) / 60
   );
-
   const tabataCount = history.filter((h) => h.mode === 'tabata').length;
   const intenseCount = history.filter(
     (h) => h.mode === 'complex' && (h.presetId === 'intense' || /Интенсив/i.test(h.presetName || ''))
@@ -279,7 +294,6 @@ export function computeStats() {
       currentStreak += 1;
       cursor.setDate(cursor.getDate() - 1);
     } else if (frozenSet.has(key)) {
-      // Frozen day keeps the streak bridge intact without adding a workout day
       cursor.setDate(cursor.getDate() - 1);
     } else {
       break;
@@ -397,7 +411,7 @@ export function grantWorkoutRewards({ entryId, mode, presetId }) {
   });
 
   if (isFirstToday && stats.currentStreak >= 1) {
-    const streakBonus = Math.min(stats.currentStreak, 10) * 10;
+    const streakBonus = Math.min(stats.currentStreak, 10) * 5;
     breakdown.push({
       label: `Серия · ${stats.currentStreak} дн.`,
       amount: streakBonus,
@@ -460,7 +474,7 @@ export function grantCheckinReward(entryId) {
     ),
   };
 
-  const amount = 10;
+  const amount = 5;
   awardSparks(amount);
   const stats = computeStats();
   const { newBadges, badgeSparks } = checkAndAwardBadges(stats);
@@ -575,4 +589,67 @@ export function buyOrEquipSoundPack(packId) {
   save();
 
   return { ok: true, action: 'bought', pack, newBadges, rankUp };
+}
+
+export function buyNextSecretUpgrade() {
+  const eco = state.economy;
+  const nextItem = getNextLockedUpgrade(eco.unlockedAvatarItems);
+  if (!nextItem) {
+    return { ok: false, reason: 'Все 24 секрета уже открыты!' };
+  }
+  if (eco.sparks < nextItem.price) {
+    return { ok: false, reason: `Нужно ${nextItem.price} ⚡` };
+  }
+
+  const rankBefore = getRankInfo(eco.lifetimeSparks).current;
+  const nextUnlocked = [...eco.unlockedAvatarItems, nextItem.id];
+
+  state = {
+    ...state,
+    economy: {
+      ...eco,
+      sparks: eco.sparks - nextItem.price,
+      unlockedAvatarItems: nextUnlocked,
+      purchasesCount: (eco.purchasesCount || 0) + 1,
+    },
+  };
+
+  const { newBadges } = checkAndAwardBadges(computeStats());
+  const rankAfter = getRankInfo(state.economy.lifetimeSparks).current;
+  const rankUp = rankAfter.level > rankBefore.level ? rankAfter : null;
+  save();
+
+  return {
+    ok: true,
+    item: nextItem,
+    unlockedCount: nextUnlocked.length,
+    totalCount: AVATAR_TOTAL,
+    newBadges,
+    rankUp,
+  };
+}
+
+export function toggleAvatarItemVisibility(itemId) {
+  const eco = state.economy;
+  if (!eco.unlockedAvatarItems.includes(itemId) || !getAvatarUpgradeById(itemId)) {
+    return { ok: false, visible: false };
+  }
+  const hiddenSet = new Set(eco.hiddenAvatarItems || []);
+  let visible;
+  if (hiddenSet.has(itemId)) {
+    hiddenSet.delete(itemId);
+    visible = true;
+  } else {
+    hiddenSet.add(itemId);
+    visible = false;
+  }
+  state = {
+    ...state,
+    economy: {
+      ...eco,
+      hiddenAvatarItems: [...hiddenSet],
+    },
+  };
+  save();
+  return { ok: true, visible };
 }

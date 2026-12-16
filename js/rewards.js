@@ -4,7 +4,7 @@ export const FREEZE_ITEM = {
   id: 'streak-freeze',
   name: 'Заморозка серии',
   desc: 'Автоматически спасёт серию, если пропустишь 1 день',
-  price: 200,
+  price: 350,
   maxStock: 3,
 };
 
@@ -20,7 +20,7 @@ export const THEMES = [
   {
     id: 'cyber',
     name: 'Кибер-неон',
-    price: 150,
+    price: 450,
     desc: 'Электрический циан и ночной неон',
     swatches: ['#060B14', '#00F0FF', '#FF2E88'],
     themeColor: '#060B14',
@@ -28,7 +28,7 @@ export const THEMES = [
   {
     id: 'gold',
     name: 'Японское золото',
-    price: 250,
+    price: 700,
     desc: 'Обсидиан и матовая латунь',
     swatches: ['#0B0A08', '#F5C451', '#52B788'],
     themeColor: '#0B0A08',
@@ -36,7 +36,7 @@ export const THEMES = [
   {
     id: 'aurora',
     name: 'Северное сияние',
-    price: 350,
+    price: 1000,
     desc: 'Арктический сланец и изумруд',
     swatches: ['#070E13', '#2EE59D', '#8B7CFF'],
     themeColor: '#070E13',
@@ -44,7 +44,7 @@ export const THEMES = [
   {
     id: 'carbon',
     name: 'Карбон-огонь',
-    price: 500,
+    price: 1400,
     desc: 'Автоспорт: тёмный карбон и пламя',
     swatches: ['#09090B', '#FF4D2E', '#FF9F1C'],
     themeColor: '#09090B',
@@ -62,21 +62,21 @@ export const SOUND_PACKS = [
   {
     id: 'retro',
     name: 'Ретро 8-bit',
-    price: 150,
+    price: 400,
     tag: 'DENDY',
     desc: 'Восьмибитные пики на отсчёт и фанфара прохождения уровня',
   },
   {
     id: 'boxing',
     name: 'Боксёрский ринг',
-    price: 250,
+    price: 650,
     tag: 'РИНГ',
     desc: 'Металлический гонг раунда + деревянная колотушка за 10 сек',
   },
   {
     id: 'zen',
     name: 'Тибетская чаша',
-    price: 300,
+    price: 900,
     tag: 'ДЗЕН',
     desc: 'Глубокие поющие колокола и мягкий бамбуковый ритм',
   },
@@ -84,19 +84,19 @@ export const SOUND_PACKS = [
 
 export const RANKS = [
   { level: 1, tag: 'LVL 01', name: 'Встал со стула', minSparks: 0 },
-  { level: 2, tag: 'LVL 02', name: 'Размял крестец', minSparks: 180 },
-  { level: 3, tag: 'LVL 03', name: 'Боец коврика', minSparks: 500 },
-  { level: 4, tag: 'LVL 04', name: 'Стальной кор', minSparks: 1100 },
-  { level: 5, tag: 'LVL 05', name: 'Атлет дисциплины', minSparks: 2000 },
-  { level: 6, tag: 'LVL 06', name: 'Железная спина', minSparks: 3500 },
+  { level: 2, tag: 'LVL 02', name: 'Размял крестец', minSparks: 150 },
+  { level: 3, tag: 'LVL 03', name: 'Боец коврика', minSparks: 450 },
+  { level: 4, tag: 'LVL 04', name: 'Стальной кор', minSparks: 1000 },
+  { level: 5, tag: 'LVL 05', name: 'Атлет дисциплины', minSparks: 1800 },
+  { level: 6, tag: 'LVL 06', name: 'Железная спина', minSparks: 3000 },
 ];
 
 export const STREAK_MILESTONES = {
-  3: 50,
-  7: 120,
-  14: 250,
-  21: 400,
-  30: 600,
+  3: 30,
+  7: 75,
+  14: 150,
+  21: 250,
+  30: 400,
 };
 
 export const BADGES = [
@@ -105,7 +105,7 @@ export const BADGES = [
     icon: '⚡',
     name: 'Первый старт',
     desc: 'Завершить 1 тренировку',
-    bonusSparks: 25,
+    bonusSparks: 15,
     check: (stats) => stats.totalWorkouts >= 1,
   },
   {
@@ -113,7 +113,7 @@ export const BADGES = [
     icon: '🔥',
     name: '3 дня в строю',
     desc: 'Серия от 3 дней подряд',
-    bonusSparks: 30,
+    bonusSparks: 25,
     check: (stats) => stats.bestStreak >= 3 || stats.currentStreak >= 3,
   },
   {
@@ -121,7 +121,7 @@ export const BADGES = [
     icon: '🛡️',
     name: 'Неделя дисциплины',
     desc: 'Серия от 7 дней подряд',
-    bonusSparks: 60,
+    bonusSparks: 45,
     check: (stats) => stats.bestStreak >= 7 || stats.currentStreak >= 7,
   },
   {
@@ -129,7 +129,7 @@ export const BADGES = [
     icon: '🏆',
     name: 'Привычка 21 день',
     desc: 'Серия от 21 дня подряд',
-    bonusSparks: 150,
+    bonusSparks: 100,
     check: (stats) => stats.bestStreak >= 21 || stats.currentStreak >= 21,
   },
   {
@@ -137,7 +137,7 @@ export const BADGES = [
     icon: '⏱️',
     name: 'Первый час',
     desc: '60+ минут на коврике',
-    bonusSparks: 40,
+    bonusSparks: 25,
     check: (stats) => stats.totalMinutes >= 60,
   },
   {
@@ -145,7 +145,7 @@ export const BADGES = [
     icon: '💪',
     name: '150 минут силы',
     desc: '150+ минут на коврике',
-    bonusSparks: 80,
+    bonusSparks: 50,
     check: (stats) => stats.totalMinutes >= 150,
   },
   {
@@ -153,7 +153,7 @@ export const BADGES = [
     icon: '🥊',
     name: 'Интервальный ритм',
     desc: 'Завершить 3+ Табаты',
-    bonusSparks: 40,
+    bonusSparks: 25,
     check: (stats) => stats.tabataCount >= 3,
   },
   {
@@ -161,7 +161,7 @@ export const BADGES = [
     icon: '🌋',
     name: 'Три круга огня',
     desc: 'Пройти пресет «Интенсив · 3 круга»',
-    bonusSparks: 50,
+    bonusSparks: 35,
     check: (stats) => stats.intenseCount >= 1,
   },
   {
@@ -169,7 +169,7 @@ export const BADGES = [
     icon: '🩺',
     name: 'Слушаю тело',
     desc: 'Отметить самочувствие крестца 5 раз',
-    bonusSparks: 35,
+    bonusSparks: 20,
     check: (stats) => stats.checkinCount >= 5,
   },
   {
@@ -177,8 +177,24 @@ export const BADGES = [
     icon: '🛒',
     name: 'Апгрейд арсенала',
     desc: 'Совершить первую покупку в Лавке',
-    bonusSparks: 25,
+    bonusSparks: 15,
     check: (_stats, state) => (state.economy?.purchasesCount || 0) >= 1,
+  },
+  {
+    id: 'avatar_5',
+    icon: '🎁',
+    name: 'Тайный арсенал',
+    desc: 'Открыть 5 секретных апгрейдов Атлета',
+    bonusSparks: 40,
+    check: (_stats, state) => (state.economy?.unlockedAvatarItems?.length || 0) >= 5,
+  },
+  {
+    id: 'avatar_15',
+    icon: '👑',
+    name: 'Коллекционер легенд',
+    desc: 'Открыть 15 секретных апгрейдов Атлета',
+    bonusSparks: 90,
+    check: (_stats, state) => (state.economy?.unlockedAvatarItems?.length || 0) >= 15,
   },
 ];
 
@@ -211,10 +227,10 @@ export function getRankInfo(lifetimeSparks = 0) {
 }
 
 export function getWorkoutBaseSparks(mode, presetId) {
-  if (mode === 'tabata') return 35;
-  if (presetId === 'week1') return 50;
-  if (presetId === 'intense') return 110;
-  return 80; // standard
+  if (mode === 'tabata') return 20;
+  if (presetId === 'week1') return 30;
+  if (presetId === 'intense') return 70;
+  return 50; // standard
 }
 
 export function getThemeById(themeId) {
