@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="55%" r="52%">
+      <stop offset="0%" stop-color="#1E2738"/>
+      <stop offset="100%" stop-color="#151A24"/>
+    </radialGradient>
+    <radialGradient id="lavGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#FF6B4A" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#A78BFA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="matGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0F2A30"/>
+      <stop offset="50%" stop-color="#153A42"/>
+      <stop offset="100%" stop-color="#0F2A30"/>
+    </linearGradient>
+    <marker id="cyanArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#38BDF8"/>
+    </marker>
+  </defs>
+
+  <rect width="800" height="600" fill="url(#bgGlow)"/>
+  <ellipse cx="400" cy="472" rx="300" ry="24" fill="#090C12" opacity="0.65"/>
+
+  <!-- Yoga Mat -->
+  <rect x="95" y="450" width="610" height="22" rx="11" fill="url(#matGrad)"/>
+  <rect x="95" y="450" width="610" height="4" rx="2" fill="#2DD4BF" opacity="0.35"/>
+
+  <!-- Shin resting flat along mat -->
+  <path d="M 304 442 L 182 442" fill="none" stroke="#CBD5E1" stroke-width="30" stroke-linecap="round"/>
+  <path d="M 182 442 L 154 446" stroke="#94A3B8" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Folded thigh -->
+  <path d="M 218 336 L 304 440" fill="none" stroke="#1E293B" stroke-width="46" stroke-linecap="round"/>
+
+  <!-- Curved resting torso folded over thighs -->
+  <path d="M 192 318 C 228 272, 336 290, 444 374 L 414 416 C 322 376, 232 362, 184 348 Z" fill="#334155"/>
+  <path d="M 164 334 C 178 296, 224 294, 246 336 L 208 380 C 176 376, 158 358, 164 334 Z" fill="#1E293B"/>
+
+  <!-- Soft lavender/coral glow on lower back & sacrum -->
+  <ellipse cx="242" cy="306" rx="76" ry="52" fill="url(#lavGlow)"/>
+  <path d="M 184 316 C 218 286, 268 284, 314 298" fill="none" stroke="#A78BFA" stroke-width="12" stroke-linecap="round" opacity="0.88"/>
+
+  <!-- Head resting toward mat -->
+  <circle cx="468" cy="414" r="30" fill="#CBD5E1"/>
+  <path d="M 442 400 C 456 382, 486 386, 496 406 C 478 404, 458 402, 442 400 Z" fill="#1E293B"/>
+
+  <!-- Arms stretched forward along mat -->
+  <path d="M 418 386 L 538 438 L 656 440" fill="none" stroke="#CBD5E1" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 418 386 L 474 410" stroke="#334155" stroke-width="28" stroke-linecap="round"/>
+
+  <!-- Gentle breathing expansion wave arrows above lower back -->
+  <path d="M 244 258 L 244 214" fill="none" stroke="#38BDF8" stroke-width="4" stroke-linecap="round" marker-end="url(#cyanArrow)"/>
+  <path d="M 294 264 L 314 224" fill="none" stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round" marker-end="url(#cyanArrow)"/>
+</svg>

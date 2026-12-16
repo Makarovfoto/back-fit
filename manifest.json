@@ -1,0 +1,26 @@
+{
+  "name": "Спина и Кор · Тренер",
+  "short_name": "Спина и Кор",
+  "description": "Ежедневный комплекс 10–15 минут для крестца, спины, пресса и боков + Табата-таймер",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#080A0D",
+  "background_color": "#080A0D",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
