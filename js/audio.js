@@ -1,11 +1,19 @@
 // Web Audio API sound synthesizer (4 selectable sound packs) & iOS-safe male-first Russian SpeechSynthesis
 
 import { getState } from './storage.js';
+import { getVoiceCue } from './voice-cues.js';
 
 let audioCtx = null;
 let ruVoice = null;
 let speakTimer = null;
+let systemEndTimer = null;
+let activeVoiceSource = null;
+let voicePlaybackToken = 0;
 let voicesChangeListeners = [];
+
+const MAX_BUFFER_CACHE = 24;
+const bufferCache = new Map();
+const pendingBufferFetches = new Map();
 
 const MALE_VOICE_RE =
   /yuri|юрий|dmitr|дмитр|pavel|павел|maxim|максим|boris|борис|alekse|алексе|igor|игорь|nikol|никол|serge|серге|artem|артем|\bmale\b|ru-ru-x-rud|ru-ru-x-ruf/i;
@@ -392,11 +400,79 @@ export function playMetronomeBeat(accent = false) {
   osc.stop(now + 0.06);
 }
 
+function stopActiveVoiceBuffer() {
+  if (activeVoiceSource) {
+    try {
+      activeVoiceSource.onended = null;
+      activeVoiceSource.stop();
+      activeVoiceSource.disconnect();
+    } catch {
+      // Ignore already-stopped source
+    }
+    activeVoiceSource = null;
+  }
+}
+
+async function loadDecodedAudioBuffer(url) {
+  const ctx = ensureCtx();
+  if (!ctx) throw new Error('AudioContext unavailable');
+
+  if (bufferCache.has(url)) {
+    const cached = bufferCache.get(url);
+    bufferCache.delete(url);
+    bufferCache.set(url, cached);
+    return cached;
+  }
+
+  if (pendingBufferFetches.has(url)) {
+    return pendingBufferFetches.get(url);
+  }
+
+  const promise = (async () => {
+    const res = await fetch(url, { cache: 'default' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) throw new Error('Invalid audio MIME');
+    const arrBuf = await res.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(arrBuf);
+    if (bufferCache.size >= MAX_BUFFER_CACHE) {
+      const oldestKey = bufferCache.keys().next().value;
+      if (oldestKey !== undefined) bufferCache.delete(oldestKey);
+    }
+    bufferCache.set(url, decoded);
+    return decoded;
+  })();
+
+  pendingBufferFetches.set(url, promise);
+  try {
+    return await promise;
+  } finally {
+    pendingBufferFetches.delete(url);
+  }
+}
+
+export function prefetchAudioClip(urlOrSpec) {
+  const { audio } = getState();
+  if (audio?.voiceMode === 'system') return;
+  const url =
+    typeof urlOrSpec === 'string'
+      ? urlOrSpec
+      : urlOrSpec?.url || (urlOrSpec?.cueId ? getVoiceCue(urlOrSpec.cueId)?.file : null);
+  if (!url || bufferCache.has(url)) return;
+  loadDecodedAudioBuffer(url).catch(() => {});
+}
+
 export function stopSpeech() {
+  voicePlaybackToken += 1;
   if (speakTimer) {
     clearTimeout(speakTimer);
     speakTimer = null;
   }
+  if (systemEndTimer) {
+    clearTimeout(systemEndTimer);
+    systemEndTimer = null;
+  }
+  stopActiveVoiceBuffer();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -406,14 +482,44 @@ export function stopSpeech() {
   }
 }
 
-export function speak(text, { force = false } = {}) {
+function splitSpeechChunks(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return [];
+  if (clean.length <= 110) return [clean];
+  const sentences = clean.split(/(?<=[.?!])\s+/).filter(Boolean);
+  if (sentences.length <= 1) return [clean];
+  const chunks = [];
+  let buf = '';
+  sentences.forEach((s) => {
+    if (!buf) {
+      buf = s;
+    } else if (buf.length + 1 + s.length <= 110) {
+      buf += ` ${s}`;
+    } else {
+      chunks.push(buf);
+      buf = s;
+    }
+  });
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+function speakSystem(text, { force = false, onEnded = null, token = null } = {}) {
   const { audio } = getState();
   if (!force && !audio.voice) return;
-  if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const chunks = splitSpeechChunks(text);
+  if (!chunks.length || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return;
+  }
 
+  const myToken = token ?? ++voicePlaybackToken;
   if (speakTimer) {
     clearTimeout(speakTimer);
     speakTimer = null;
+  }
+  if (systemEndTimer) {
+    clearTimeout(systemEndTimer);
+    systemEndTimer = null;
   }
 
   try {
@@ -426,31 +532,129 @@ export function speak(text, { force = false } = {}) {
 
   // Defer 60ms after cancel() to avoid iOS Safari dropping the next utterance
   speakTimer = setTimeout(() => {
+    if (myToken !== voicePlaybackToken) return;
     try {
       const selectedVoice = pickRussianVoice(audio.voiceName);
       ruVoice = selectedVoice;
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = 'ru-RU';
-      if (selectedVoice) utt.voice = selectedVoice;
-      utt.rate = 1.0;
       const isFallbackFemale =
         (audio.voiceName || 'auto') === 'auto' &&
         selectedVoice &&
         isFemaleVoiceName(selectedVoice.name) &&
         !isMaleVoiceName(selectedVoice.name);
-      utt.pitch = isFallbackFemale ? 0.85 : 1.0;
-      utt.volume = 0.95;
-      window.speechSynthesis.speak(utt);
+
+      const speakChunkAt = (idx) => {
+        if (myToken !== voicePlaybackToken) return;
+        if (idx >= chunks.length) {
+          onEnded?.();
+          return;
+        }
+        const utt = new SpeechSynthesisUtterance(chunks[idx]);
+        utt.lang = 'ru-RU';
+        if (selectedVoice) utt.voice = selectedVoice;
+        utt.rate = 1.0;
+        utt.pitch = isFallbackFemale ? 0.85 : 1.0;
+        utt.volume = 0.95;
+        utt.onend = () => {
+          if (myToken !== voicePlaybackToken) return;
+          if (idx + 1 < chunks.length) {
+            systemEndTimer = setTimeout(() => speakChunkAt(idx + 1), 80);
+          } else {
+            onEnded?.();
+          }
+        };
+        window.speechSynthesis.speak(utt);
+      };
+
+      speakChunkAt(0);
     } catch {
       // Ignore
     }
   }, 60);
 }
 
+export async function playVoiceClip(url, fallbackText, { force = false, onEnded = null } = {}) {
+  const { audio } = getState();
+  if (!force && !audio.voice) return;
+
+  voicePlaybackToken += 1;
+  const myToken = voicePlaybackToken;
+
+  if (speakTimer) {
+    clearTimeout(speakTimer);
+    speakTimer = null;
+  }
+  if (systemEndTimer) {
+    clearTimeout(systemEndTimer);
+    systemEndTimer = null;
+  }
+  stopActiveVoiceBuffer();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (audio?.voiceMode === 'system' || !url) {
+    speakSystem(fallbackText, { force, onEnded, token: myToken });
+    return;
+  }
+
+  try {
+    const ctx = ensureCtx();
+    if (!ctx) throw new Error('AudioContext unavailable');
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    const buffer = await loadDecodedAudioBuffer(url);
+    if (myToken !== voicePlaybackToken) return;
+    if (!force && !getState().audio?.voice) return;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = 1.0;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+
+    activeVoiceSource = source;
+    source.onended = () => {
+      if (activeVoiceSource === source) {
+        activeVoiceSource = null;
+      }
+      try {
+        source.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore
+      }
+      if (myToken === voicePlaybackToken) {
+        onEnded?.();
+      }
+    };
+    source.start(0);
+  } catch {
+    if (myToken !== voicePlaybackToken) return;
+    if (!force && !getState().audio?.voice) return;
+    speakSystem(fallbackText, { force, onEnded, token: myToken });
+  }
+}
+
+export function speak(textOrSpec, options = {}) {
+  if (textOrSpec && typeof textOrSpec === 'object') {
+    const cue = textOrSpec.cueId ? getVoiceCue(textOrSpec.cueId) : null;
+    const url = textOrSpec.url || cue?.file || null;
+    const text = textOrSpec.text || cue?.text || '';
+    return playVoiceClip(url, text, options);
+  }
+  return playVoiceClip(null, textOrSpec, options);
+}
+
 export function testAudioAndVoice() {
   unlockAudio();
   playStart(null, true);
-  speak('Звук и мужской диктор настроены. Вперёд на коврик!', { force: true });
+  speak({ cueId: 'test-voice' }, { force: true });
 }
 
 export function previewSoundPack(packId) {

@@ -1,5 +1,5 @@
 // Offline-first Service Worker for Спина и Кор PWA
-const CACHE_NAME = 'backfit-pwa-v4';
+const CACHE_NAME = 'backfit-pwa-v5';
 
 const PRECACHE_ASSETS = [
   './',
@@ -8,6 +8,9 @@ const PRECACHE_ASSETS = [
   './manifest.json',
   './js/app.js',
   './js/exercises.js',
+  './js/voice-cues.js',
+  './js/facts.js',
+  './js/facts-durations.js',
   './js/rewards.js',
   './js/avatar.js',
   './js/audio.js',
@@ -66,7 +69,12 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match('./index.html'));
+        .catch(() => {
+          if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+            return caches.match('./index.html');
+          }
+          return Response.error();
+        });
     })
   );
 });

@@ -42,9 +42,16 @@ const DEFAULT_STATE = {
   audio: {
     sound: true,
     voice: true,
+    voiceMode: 'neural', // 'neural' | 'system'
     voiceName: 'auto',
     metronome: false,
     warn10: true,
+  },
+  facts: {
+    enabled: true,
+    category: 'all', // 'all' | 'science' | 'history' | 'why'
+    seenMap: {}, // { [factId]: { count, lastSeenTs } }
+    repeatIds: [], // string[]
   },
   tabata: {
     workSec: 20,
@@ -89,6 +96,27 @@ function mergeEconomy(rawEco = {}) {
   return eco;
 }
 
+function mergeFacts(rawFacts = {}) {
+  const seenMap = {};
+  if (rawFacts?.seenMap && typeof rawFacts.seenMap === 'object') {
+    Object.entries(rawFacts.seenMap).forEach(([id, entry]) => {
+      if (entry && typeof entry === 'object') {
+        seenMap[id] = {
+          count: Math.max(1, Number(entry.count) || 1),
+          lastSeenTs: Number(entry.lastSeenTs) || 0,
+        };
+      }
+    });
+  }
+  const allowedCats = new Set(['all', 'science', 'history', 'why']);
+  return {
+    enabled: rawFacts?.enabled !== false,
+    category: allowedCats.has(rawFacts?.category) ? rawFacts.category : 'all',
+    seenMap,
+    repeatIds: Array.isArray(rawFacts?.repeatIds) ? [...new Set(rawFacts.repeatIds)] : [],
+  };
+}
+
 function loadRaw() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -98,6 +126,7 @@ function loadRaw() {
       ...structuredClone(DEFAULT_STATE),
       ...parsed,
       audio: { ...DEFAULT_STATE.audio, ...(parsed.audio || {}) },
+      facts: mergeFacts(parsed.facts),
       tabata: { ...DEFAULT_STATE.tabata, ...(parsed.tabata || {}) },
       durationOverrides: { ...(parsed.durationOverrides || {}) },
       economy: mergeEconomy(parsed.economy),
@@ -138,6 +167,64 @@ export function updateTabataSettings(patch) {
   state = { ...state, tabata: { ...state.tabata, ...patch } };
   save();
   return state.tabata;
+}
+
+export function updateFactsSettings(patch) {
+  state = { ...state, facts: { ...state.facts, ...patch } };
+  save();
+  return state.facts;
+}
+
+export function markFactSeen(factId) {
+  if (!factId) return;
+  const prevMap = state.facts?.seenMap || {};
+  const prev = prevMap[factId];
+  const nextMap = {
+    ...prevMap,
+    [factId]: {
+      count: (prev?.count || 0) + 1,
+      lastSeenTs: Date.now(),
+    },
+  };
+  const nextRepeats = (state.facts?.repeatIds || []).filter((id) => id !== factId);
+  state = {
+    ...state,
+    facts: {
+      ...state.facts,
+      seenMap: nextMap,
+      repeatIds: nextRepeats,
+    },
+  };
+  save();
+}
+
+export function toggleFactRepeat(factId) {
+  if (!factId) return false;
+  const curr = state.facts?.repeatIds || [];
+  const exists = curr.includes(factId);
+  const next = exists ? curr.filter((id) => id !== factId) : [...curr, factId];
+  state = {
+    ...state,
+    facts: {
+      ...state.facts,
+      repeatIds: next,
+    },
+  };
+  save();
+  return !exists;
+}
+
+export function resetSeenFacts() {
+  state = {
+    ...state,
+    facts: {
+      ...state.facts,
+      seenMap: {},
+      repeatIds: [],
+    },
+  };
+  save();
+  return state.facts;
 }
 
 export function setExerciseDuration(exerciseId, seconds) {

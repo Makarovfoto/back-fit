@@ -101,6 +101,20 @@
           </button>
         </div>
 
+        <!-- Facts quick bar -->
+        <div class="facts-quick-bar">
+          <button type="button" class="toggle-chip facts-toggle-chip" id="toggle-facts">
+            <span>🧠</span>
+            <span>Факты</span>
+          </button>
+          <select id="home-facts-category" class="facts-cat-select" aria-label="Тема фактов">
+            <option value="all">🧠 Все темы (наука, история, почему)</option>
+            <option value="science">🔬 Наука</option>
+            <option value="history">🏛️ История</option>
+            <option value="why">💡 Почему так устроено</option>
+          </select>
+        </div>
+
         <!-- Exercise Blocks List -->
         <div id="routine-blocks" class="routine-blocks"></div>
 
@@ -270,11 +284,43 @@
 
           <div class="setting-row setting-row-col">
             <div>
-              <div class="setting-name">Голос диктора</div>
+              <div class="setting-name">Диктор упражнений и фактов</div>
+              <div class="setting-desc">«Дмитрий» — живой нейро-голос (рекомендуется), при отсутствии сети сработает голос телефона</div>
+            </div>
+            <div class="segmented compact" id="voice-mode-switch">
+              <button type="button" class="seg-btn" data-vmode="neural">Дмитрий (нейро)</button>
+              <button type="button" class="seg-btn" data-vmode="system">Голос телефона</button>
+            </div>
+          </div>
+
+          <div class="setting-row setting-row-col" id="voice-select-row">
+            <div>
+              <div class="setting-name">Системный голос iPhone / браузера</div>
               <div class="setting-desc" id="voice-hint">Приоритет мужского голоса. На iPhone мужской голос «Юрий» можно скачать в Настройки → Универсальный доступ → Устный контент → Голоса → Русский</div>
             </div>
             <select id="voice-select" class="voice-select" aria-label="Голос диктора">
               <option value="auto">Авто (мужской)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">Факты во время таймера</div>
+              <div class="setting-desc" id="facts-progress-hint">Изучено: 0 из 75</div>
+            </div>
+            <button type="button" class="btn-secondary" id="toggle-facts-setting">Вкл</button>
+          </div>
+
+          <div class="setting-row setting-row-col">
+            <div class="setting-row-head">
+              <div class="setting-name">Тема фактов</div>
+              <button type="button" class="btn-ghost btn-ghost-sm" id="btn-reset-facts">Сбросить</button>
+            </div>
+            <select id="settings-facts-category" class="voice-select" aria-label="Тема фактов">
+              <option value="all">🧠 Все темы (наука, история, почему)</option>
+              <option value="science">🔬 Наука</option>
+              <option value="history">🏛️ История</option>
+              <option value="why">💡 Почему так устроено</option>
             </select>
           </div>
 
@@ -398,6 +444,7 @@
       <div class="player-quick-icons">
         <button type="button" class="mini-toggle" id="player-sound-btn" aria-label="Звук">🔔</button>
         <button type="button" class="mini-toggle" id="player-voice-btn" aria-label="Голос">🗣️</button>
+        <button type="button" class="mini-toggle" id="player-facts-btn" aria-label="Факты">🧠</button>
         <button type="button" class="mini-toggle" id="player-metro-btn" aria-label="Ритм">⏱️</button>
       </div>
     </div>
@@ -417,6 +464,10 @@
       <div class="player-info">
         <h2 class="player-title" id="player-title">Кошка–Корова</h2>
         <p class="player-cue" id="player-cue">Плавное движение от таза, без рывков</p>
+        <div class="player-fact-card" id="player-fact-card" data-stage="fact" hidden>
+          <span class="player-fact-badge" id="player-fact-badge">🔬 НАУКА · ФАКТ</span>
+          <p class="player-fact-text" id="player-fact-text"></p>
+        </div>
       </div>
 
       <div class="ring-timer-wrap">
@@ -486,6 +537,14 @@
       <div class="complete-unlocks" id="complete-unlocks" hidden></div>
 
       <div class="complete-stats" id="complete-stats"></div>
+
+      <div class="complete-facts-box" id="complete-facts-box" hidden>
+        <div class="complete-facts-head">
+          <span class="checkin-title">🧠 Узнал за тренировку</span>
+          <span class="label-mono" id="complete-facts-count">0</span>
+        </div>
+        <div class="complete-facts-list" id="complete-facts-list"></div>
+      </div>
 
       <div class="checkin-box">
         <div class="checkin-head">

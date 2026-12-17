@@ -75,6 +75,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
     duration: 5,
     image: firstItem ? firstItem.image : './assets/dead-bug.webp',
     cue: firstItem ? firstItem.cue : 'Приготовьтесь к первому интервалу работы',
+    voiceCueId: firstItem ? 'tabata-prep-ex' : 'tabata-prep-pure',
     voiceText: firstItem
       ? `Табата. Приготовьтесь. Первое упражнение: ${firstItem.name}.`
       : 'Табата. Приготовьтесь к первому раунду.',
@@ -86,6 +87,13 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
       const exItem = cfg.withExercises ? pickExercise(globalIdx) : null;
       const setTag = cfg.sets > 1 ? `Сет ${s}/${cfg.sets} · ` : '';
       const roundLabel = `${setTag}Раунд ${r}/${cfg.rounds}`;
+      const workCueId = !exItem
+        ? 'tabata-work-pure'
+        : exItem.id === 'side-plank'
+          ? exItem.sideTag === 'Правая сторона'
+            ? 'tabata-work-side-plank-right'
+            : 'tabata-work-side-plank-left'
+          : `tabata-work-${exItem.id}`;
 
       steps.push({
         type: 'work',
@@ -97,6 +105,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
         duration: cfg.workSec,
         image: exItem ? exItem.image : './assets/glute-bridge.webp',
         cue: exItem ? exItem.cue : 'Работайте в ровном подконтрольном темпе',
+        voiceCueId: workCueId,
         voiceText: exItem
           ? `${exItem.name}${exItem.sideTag ? ', ' + exItem.sideTag : ''}.`
           : `Раунд ${r}. Работаем!`,
@@ -117,6 +126,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
           duration: cfg.restSec,
           image: nextItem ? nextItem.image : './assets/child-pose.webp',
           cue: nextItem ? nextItem.cue : 'Восстановите дыхание перед следующим интервалом',
+          voiceCueId: nextItem ? `rest-${nextItem.id}` : 'tabata-rest-pure',
           voiceText: nextItem ? `Отдых. Дальше: ${nextItem.name}.` : 'Отдых.',
         });
       } else if (s < cfg.sets) {
@@ -131,6 +141,7 @@ export function buildTabataQueue(cfg, sidePlankMode = 'knees') {
           duration: cfg.setRestSec,
           image: nextSetItem ? nextSetItem.image : './assets/child-pose.webp',
           cue: 'Сделайте несколько спокойных вдохов',
+          voiceCueId: 'tabata-set-done',
           voiceText: `Сет ${s} завершён. Отдых ${cfg.setRestSec} секунд.`,
         });
       }

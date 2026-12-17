@@ -16,10 +16,13 @@ import {
   playHalfway,
   playComplete,
   playMetronomeBeat,
+  playVoiceClip,
+  prefetchAudioClip,
   speak,
   stopSpeech,
 } from './audio.js';
-import { getState } from './storage.js';
+import { getState, markFactSeen } from './storage.js';
+import { getFactDuration, pickFactForStep } from './facts.js';
 
 /**
  * Resolve effective work duration for a single exercise (or single side of bilateral exercise)
@@ -76,6 +79,7 @@ export function buildComplexQueue(settings) {
         duration: dur,
         image: ex.image,
         cue: leftCue,
+        voiceCueId: `ex-${ex.id}-left`,
         voiceText: leftVoice,
       });
       steps.push({
@@ -88,6 +92,7 @@ export function buildComplexQueue(settings) {
         duration: ex.switchSec || 5,
         image: ex.image,
         cue: rightCue,
+        voiceCueId: 'switch-side',
         voiceText: 'Смена стороны.',
       });
       steps.push({
@@ -100,6 +105,7 @@ export function buildComplexQueue(settings) {
         duration: dur,
         image: ex.image,
         cue: rightCue,
+        voiceCueId: `ex-${ex.id}-right`,
         voiceText: rightVoice,
       });
     } else {
@@ -113,6 +119,7 @@ export function buildComplexQueue(settings) {
         duration: dur,
         image: ex.image,
         cue: baseCue,
+        voiceCueId: `ex-${ex.id}`,
         voiceText: ex.voiceCue,
       });
     }
@@ -130,6 +137,7 @@ export function buildComplexQueue(settings) {
     duration: 5,
     image: firstEx.image,
     cue: 'Займите место на коврике · телефон положите перед собой',
+    voiceCueId: 'prepare-cat-cow',
     voiceText: `Приготовьтесь. Первое упражнение: ${firstEx.name}.`,
   });
 
@@ -148,6 +156,7 @@ export function buildComplexQueue(settings) {
       duration: 8,
       image: nextEx.image,
       cue: nextEx.cue,
+      voiceCueId: `next-${nextEx.id}`,
       voiceText: `Переход. Дальше: ${nextEx.name}.`,
     });
   });
@@ -169,6 +178,7 @@ export function buildComplexQueue(settings) {
           duration: restSec,
           image: nextEx.image,
           cue: nextEx.cue,
+          voiceCueId: `rest-${nextEx.id}`,
           voiceText: `Отдых ${restSec} секунд. Дальше: ${nextEx.name}.`,
         });
       } else if (r < preset.rounds) {
@@ -183,6 +193,7 @@ export function buildComplexQueue(settings) {
           duration: roundRestSec,
           image: nextEx.image,
           cue: 'Сделайте 3–4 спокойных вдоха и глоток воды',
+          voiceCueId: r === 1 ? 'round-1-done' : 'round-2-done',
           voiceText: `Круг ${r} завершён. Отдых ${roundRestSec} секунд.`,
         });
       } else {
@@ -197,6 +208,7 @@ export function buildComplexQueue(settings) {
           duration: restSec,
           image: nextEx.image,
           cue: nextEx.cue,
+          voiceCueId: 'to-cooldown',
           voiceText: `Основной блок завершён. Переходим к заминке: ${nextEx.name}.`,
         });
       }
@@ -218,6 +230,7 @@ export function buildComplexQueue(settings) {
         duration: 8,
         image: nextEx.image,
         cue: nextEx.cue,
+        voiceCueId: 'next-child-pose',
         voiceText: `Дальше: ${nextEx.name}.`,
       });
     }
@@ -321,6 +334,42 @@ export class WorkoutPlayer {
     this.lastBeatSec = null;
     this.startedAt = Date.now();
     this.activeElapsedSec = 0;
+
+    // Facts state for this workout session
+    this.usedFactIds = new Set();
+    this.sessionFacts = [];
+    this.pendingStepFact = null;
+    this.activeFact = null;
+    this.factQuestionTimer = null;
+    this.factAnswerPlayed = false;
+    this.factAnswerTriggerMs = 0;
+  }
+
+  _clearStepFactTimers() {
+    if (this.factQuestionTimer) {
+      clearTimeout(this.factQuestionTimer);
+      this.factQuestionTimer = null;
+    }
+    this.pendingStepFact = null;
+    this.activeFact = null;
+    this.factAnswerPlayed = false;
+    this.factAnswerTriggerMs = 0;
+  }
+
+  _recordSessionFact(fact) {
+    if (!fact) return;
+    if (!this.sessionFacts.some((f) => f.id === fact.id)) {
+      this.sessionFacts.push({
+        id: fact.id,
+        category: fact.category,
+        kind: fact.kind,
+        title: fact.title || null,
+        q: fact.q || null,
+        a: fact.a || null,
+        text: fact.text || null,
+      });
+    }
+    markFactSeen(fact.id);
   }
 
   start() {
@@ -335,6 +384,7 @@ export class WorkoutPlayer {
       this._finish();
       return;
     }
+    this._clearStepFactTimers();
     this.index = Math.max(0, idx);
     const step = this.steps[this.index];
     this.stepDurationMs = step.duration * 1000;
@@ -345,22 +395,113 @@ export class WorkoutPlayer {
     this.warn10Played = false;
     this.lastBeatSec = null;
 
+    // Prefetch next step's cue so transitions are instant
+    const nextStep = this.steps[this.index + 1];
+    if (nextStep?.voiceCueId) {
+      prefetchAudioClip({ cueId: nextStep.voiceCueId });
+    }
+
+    const state = getState();
+    const shouldPickFact =
+      step.type === 'work' &&
+      step.duration >= 25 &&
+      state.audio?.voice &&
+      state.facts?.enabled;
+
+    if (shouldPickFact) {
+      const fact = pickFactForStep({
+        category: state.facts.category || 'all',
+        allowQuiz: step.duration >= 33,
+        seenMap: state.facts.seenMap,
+        repeatIds: state.facts.repeatIds,
+        usedInSession: this.usedFactIds,
+      });
+      if (fact) {
+        this.pendingStepFact = { stepIdx: this.index, fact };
+        if (fact.kind === 'quiz') {
+          prefetchAudioClip(fact.audioQ);
+          prefetchAudioClip(fact.audioA);
+        } else {
+          prefetchAudioClip(fact.audio);
+        }
+      }
+    }
+
+    const cuePayload =
+      step.voiceCueId || step.voiceText
+        ? { cueId: step.voiceCueId, text: step.voiceText }
+        : null;
+    const cueOpts =
+      step.type === 'work' && this.pendingStepFact
+        ? { onEnded: () => this._onStepCueEnded(this.index) }
+        : {};
+
     // Audio & Voice triggers
     if (step.type === 'work') {
       playStart();
-      if (step.voiceText) speak(step.voiceText);
+      if (cuePayload) speak(cuePayload, cueOpts);
     } else if (step.type === 'switch') {
       playSwitch();
-      if (step.voiceText) speak(step.voiceText);
+      if (cuePayload) speak(cuePayload);
     } else if (step.type === 'rest') {
       playRest();
-      if (step.voiceText) speak(step.voiceText);
+      if (cuePayload) speak(cuePayload);
     } else if (step.type === 'prepare') {
       playTick(3);
-      if (step.voiceText) speak(step.voiceText);
+      if (cuePayload) speak(cuePayload);
     }
 
     this._emitRender();
+  }
+
+  _onStepCueEnded(stepIdx) {
+    const state = getState();
+    if (
+      this.index !== stepIdx ||
+      this.paused ||
+      !this.pendingStepFact ||
+      this.pendingStepFact.stepIdx !== stepIdx ||
+      !state.audio?.voice ||
+      !state.facts?.enabled
+    ) {
+      return;
+    }
+
+    const { fact } = this.pendingStepFact;
+    this.factQuestionTimer = setTimeout(() => {
+      this.factQuestionTimer = null;
+      const latest = getState();
+      if (
+        this.index !== stepIdx ||
+        this.paused ||
+        !latest.audio?.voice ||
+        !latest.facts?.enabled
+      ) {
+        return;
+      }
+
+      if (fact.kind === 'quiz') {
+        const qDur = getFactDuration(fact.id, 'q');
+        const aDur = getFactDuration(fact.id, 'a');
+        if (this.remainingMs < (qDur + aDur + 5.0) * 1000) return;
+
+        this.activeFact = { fact, stage: 'question' };
+        this.factAnswerPlayed = false;
+        this.factAnswerTriggerMs = Math.max(11500, Math.round((aDur + 4.2) * 1000));
+        this.usedFactIds.add(fact.id);
+        playVoiceClip(fact.audioQ, fact.q);
+        this._emitRender();
+      } else {
+        const dur = getFactDuration(fact.id, 'text');
+        if (this.remainingMs < (dur + 4.0) * 1000) return;
+
+        this.activeFact = { fact, stage: 'fact' };
+        this.usedFactIds.add(fact.id);
+        this._recordSessionFact(fact);
+        playVoiceClip(fact.audio, fact.text);
+        this._emitRender();
+      }
+    }, 900);
   }
 
   _startLoop() {
@@ -412,6 +553,23 @@ export class WorkoutPlayer {
       playHalfway();
     }
 
+    // Quiz fact answer reveal before 3-2-1 countdown
+    if (
+      this.activeFact?.fact.kind === 'quiz' &&
+      !this.factAnswerPlayed &&
+      this.remainingMs <= this.factAnswerTriggerMs &&
+      this.remainingMs > 4500
+    ) {
+      const fact = this.activeFact.fact;
+      this.factAnswerPlayed = true;
+      this.activeFact = { fact, stage: 'answer' };
+      this._recordSessionFact(fact);
+      const latest = getState();
+      if (latest.audio?.voice && latest.facts?.enabled) {
+        playVoiceClip(fact.audioA, fact.a);
+      }
+    }
+
     // Metronome beat once per second on work steps (except last 3 countdown seconds)
     if (step.type === 'work' && secLeft > 3 && this.lastBeatSec !== secLeft) {
       this.lastBeatSec = secLeft;
@@ -437,6 +595,11 @@ export class WorkoutPlayer {
       this.paused = true;
       this.remainingMs = Math.max(0, this.endTime - Date.now());
       this._stopLoop();
+      if (this.factQuestionTimer) {
+        clearTimeout(this.factQuestionTimer);
+        this.factQuestionTimer = null;
+      }
+      stopSpeech();
       wakeLock.release();
     }
     this._emitRender();
@@ -492,11 +655,13 @@ export class WorkoutPlayer {
       overallProgress,
       totalRemainingSec: remainingTotalSec,
       paused: this.paused,
+      activeFact: this.activeFact,
     });
   }
 
   _finish() {
     this._stopLoop();
+    this._clearStepFactTimers();
     wakeLock.release();
     stopSpeech();
     playComplete();
@@ -507,11 +672,13 @@ export class WorkoutPlayer {
       presetId: this.presetId,
       presetName: this.presetName,
       durationSec,
+      factsHeard: [...this.sessionFacts],
     });
   }
 
   destroy() {
     this._stopLoop();
+    this._clearStepFactTimers();
     wakeLock.release();
     stopSpeech();
   }

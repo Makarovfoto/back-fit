@@ -14,6 +14,9 @@ import {
   updateSettings,
   updateAudioSettings,
   updateTabataSettings,
+  updateFactsSettings,
+  toggleFactRepeat,
+  resetSeenFacts,
   setExerciseDuration,
   resetDurations,
   addWorkoutEntry,
@@ -53,7 +56,10 @@ import {
   getRussianVoices,
   onVoicesUpdated,
   playComplete,
+  stopSpeech,
 } from './audio.js';
+import { VOICE_CUES } from './voice-cues.js';
+import { FACTS, FACT_CATEGORIES, getSeenFactsCount } from './facts.js';
 import {
   getExerciseDuration,
   buildComplexQueue,
@@ -95,6 +101,23 @@ let toastTimer = null;
 // DOM refs
 const $ = (id) => document.getElementById(id);
 
+async function warmCueCache() {
+  if (!navigator.onLine || !('caches' in window)) return;
+  if (getState().audio?.voiceMode === 'system') return;
+  try {
+    const cache = await caches.open('backfit-pwa-v5');
+    const urls = Object.values(VOICE_CUES).map((c) => c.file);
+    for (const url of urls) {
+      const hit = await cache.match(url);
+      if (hit) continue;
+      const res = await fetch(url);
+      if (res.ok) await cache.put(url, res);
+    }
+  } catch {
+    // Non-critical background precache
+  }
+}
+
 function registerSW() {
   if ('serviceWorker' in navigator) {
     let refreshing = false;
@@ -105,8 +128,17 @@ function registerSW() {
     });
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+      setTimeout(warmCueCache, 2500);
     });
   }
+}
+
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function pluralDays(n) {
@@ -163,7 +195,11 @@ function switchTab(tab) {
 
 // ---------- Audio Toggles ----------
 function syncAudioUI() {
-  const { audio } = getState();
+  const state = getState();
+  const { audio } = state;
+  const facts = state.facts || { enabled: true, category: 'all' };
+  const voiceMode = audio.voiceMode || 'neural';
+
   const quickBtn = $('btn-quick-sound');
   const quickLabel = $('quick-sound-label');
   quickBtn.classList.toggle('muted', !audio.sound && !audio.voice);
@@ -174,8 +210,18 @@ function syncAudioUI() {
   $('toggle-warn10').classList.toggle('active', audio.warn10 !== false);
   $('toggle-metronome').classList.toggle('active', audio.metronome);
 
+  const toggleFactsBtn = $('toggle-facts');
+  if (toggleFactsBtn) {
+    toggleFactsBtn.classList.toggle('active', Boolean(facts.enabled));
+    toggleFactsBtn.classList.toggle('dimmed', Boolean(facts.enabled && !audio.voice));
+  }
+
   $('player-sound-btn').classList.toggle('active', audio.sound);
   $('player-voice-btn').classList.toggle('active', audio.voice);
+  const playerFactsBtn = $('player-facts-btn');
+  if (playerFactsBtn) {
+    playerFactsBtn.classList.toggle('active', Boolean(facts.enabled && audio.voice));
+  }
   $('player-metro-btn').classList.toggle('active', audio.metronome);
 
   const warnSettingBtn = $('toggle-warn10-setting');
@@ -184,6 +230,40 @@ function syncAudioUI() {
     warnSettingBtn.textContent = enabled ? 'Вкл' : 'Выкл';
     warnSettingBtn.classList.toggle('active', enabled);
   }
+
+  const factsSettingBtn = $('toggle-facts-setting');
+  if (factsSettingBtn) {
+    const enabled = facts.enabled !== false;
+    factsSettingBtn.textContent = enabled ? 'Вкл' : 'Выкл';
+    factsSettingBtn.classList.toggle('active', enabled);
+  }
+
+  const homeCat = $('home-facts-category');
+  if (homeCat) homeCat.value = facts.category || 'all';
+  const settingsCat = $('settings-facts-category');
+  if (settingsCat) settingsCat.value = facts.category || 'all';
+
+  const modeSwitch = $('voice-mode-switch');
+  if (modeSwitch) {
+    modeSwitch.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.vmode === voiceMode);
+    });
+  }
+  const voiceSelectRow = $('voice-select-row');
+  if (voiceSelectRow) {
+    voiceSelectRow.hidden = voiceMode !== 'system';
+  }
+}
+
+function syncFactsProgressUI() {
+  const hint = $('facts-progress-hint');
+  if (!hint) return;
+  const facts = getState().facts || {};
+  const seenCount = getSeenFactsCount(facts.seenMap);
+  const repeatCount = (facts.repeatIds || []).length;
+  hint.textContent = repeatCount
+    ? `Изучено: ${seenCount} из ${FACTS.length} · На повтор: ${repeatCount}`
+    : `Изучено: ${seenCount} из ${FACTS.length}`;
 }
 
 // ---------- Home Tab ----------
@@ -780,6 +860,7 @@ function renderProgressTab() {
 
   syncHeaderEconomy();
   syncAudioUI();
+  syncFactsProgressUI();
   populateVoiceSelect();
 
   $('rank-card').innerHTML = `
@@ -936,7 +1017,33 @@ function renderPlayerFrame(frame) {
   }
 
   $('player-title').textContent = step.title;
-  $('player-cue').textContent = step.cue || '';
+
+  const cueEl = $('player-cue');
+  const factCard = $('player-fact-card');
+  const liveState = getState();
+  const showFact = Boolean(
+    frame.activeFact && liveState.facts?.enabled !== false && liveState.audio?.voice
+  );
+
+  if (showFact && factCard) {
+    const { fact, stage } = frame.activeFact;
+    const catMeta = FACT_CATEGORIES[fact.category] || FACT_CATEGORIES.science;
+    const stageText =
+      stage === 'question' ? 'ВОПРОС' : stage === 'answer' ? 'ОТВЕТ' : 'ФАКТ';
+    const bodyText =
+      stage === 'question' ? fact.q : stage === 'answer' ? fact.a : fact.text;
+
+    cueEl.hidden = true;
+    factCard.hidden = false;
+    factCard.dataset.stage = stage;
+    $('player-fact-badge').textContent = `${catMeta.icon} ${catMeta.shortLabel.toUpperCase()} · ${stageText}`;
+    $('player-fact-text').textContent = bodyText || '';
+  } else {
+    cueEl.hidden = false;
+    cueEl.textContent = step.cue || '';
+    if (factCard) factCard.hidden = true;
+  }
+
   $('player-digits').textContent = formatClock(secLeft);
   $('player-paused-label').hidden = !paused;
 
@@ -1018,6 +1125,50 @@ function handleWorkoutFinish(summary) {
 
   $('checkin-reward-hint').textContent = '+5 ⚡';
   document.querySelectorAll('.checkin-btn').forEach((b) => b.classList.remove('active'));
+
+  const factsBox = $('complete-facts-box');
+  const factsList = $('complete-facts-list');
+  const heard = Array.isArray(summary.factsHeard) ? summary.factsHeard : [];
+  if (factsBox && factsList) {
+    if (heard.length) {
+      factsBox.hidden = false;
+      $('complete-facts-count').textContent = `${heard.length} шт`;
+      const repeatSet = new Set(getState().facts?.repeatIds || []);
+      factsList.innerHTML = heard
+        .map((item) => {
+          const catMeta = FACT_CATEGORIES[item.category] || FACT_CATEGORIES.science;
+          const isRepeat = repeatSet.has(item.id);
+          const body =
+            item.kind === 'quiz'
+              ? `<strong>${escapeHtml(item.q)}</strong><br>${escapeHtml(item.a)}`
+              : `<strong>${escapeHtml(item.title || catMeta.label)}:</strong> ${escapeHtml(item.text)}`;
+          return `
+            <div class="complete-fact-item">
+              <div class="complete-fact-body">
+                <div class="complete-fact-cat">${catMeta.icon} ${catMeta.shortLabel.toUpperCase()}</div>
+                <div class="complete-fact-text">${body}</div>
+              </div>
+              <button type="button" class="fact-repeat-btn ${isRepeat ? 'active' : ''}" data-fact-id="${escapeHtml(item.id)}">
+                ${isRepeat ? '✓ Повторю' : '↻ Повтор'}
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+
+      factsList.querySelectorAll('.fact-repeat-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const on = toggleFactRepeat(btn.dataset.factId);
+          btn.classList.toggle('active', on);
+          btn.textContent = on ? '✓ Повторю' : '↻ Повтор';
+        });
+      });
+    } else {
+      factsBox.hidden = true;
+      factsList.innerHTML = '';
+    }
+  }
+
   $('complete-overlay').hidden = false;
   launchConfetti();
 }
@@ -1123,6 +1274,21 @@ function bindEvents() {
     syncAudioUI();
   });
 
+  $('toggle-facts').addEventListener('click', () => {
+    unlockAudio();
+    const next = !(getState().facts?.enabled !== false);
+    updateFactsSettings({ enabled: next });
+    if (next && !getState().audio.voice) {
+      updateAudioSettings({ voice: true });
+    }
+    syncAudioUI();
+  });
+
+  $('home-facts-category').addEventListener('change', (e) => {
+    updateFactsSettings({ category: e.target.value });
+    syncAudioUI();
+  });
+
   $('toggle-warn10').addEventListener('click', () => {
     unlockAudio();
     updateAudioSettings({ warn10: getState().audio.warn10 === false });
@@ -1209,8 +1375,23 @@ function bindEvents() {
   });
   $('player-voice-btn').addEventListener('click', () => {
     unlockAudio();
-    updateAudioSettings({ voice: !getState().audio.voice });
+    const next = !getState().audio.voice;
+    updateAudioSettings({ voice: next });
+    if (!next) stopSpeech();
     syncAudioUI();
+    activePlayer?._emitRender();
+  });
+  $('player-facts-btn').addEventListener('click', () => {
+    unlockAudio();
+    const next = !(getState().facts?.enabled !== false);
+    updateFactsSettings({ enabled: next });
+    if (next && !getState().audio.voice) {
+      updateAudioSettings({ voice: true });
+    } else if (!next && activePlayer?.activeFact) {
+      stopSpeech();
+    }
+    syncAudioUI();
+    activePlayer?._emitRender();
   });
   $('player-metro-btn').addEventListener('click', () => {
     unlockAudio();
@@ -1286,12 +1467,42 @@ function bindEvents() {
     testAudioAndVoice();
   });
 
+  $('voice-mode-switch').querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      unlockAudio();
+      updateAudioSettings({ voiceMode: btn.dataset.vmode });
+      syncAudioUI();
+      testAudioAndVoice();
+    });
+  });
+
   $('voice-select').addEventListener('change', (e) => {
     unlockAudio();
     updateAudioSettings({ voiceName: e.target.value });
     testAudioAndVoice();
   });
   onVoicesUpdated(populateVoiceSelect);
+
+  $('toggle-facts-setting').addEventListener('click', () => {
+    unlockAudio();
+    const next = !(getState().facts?.enabled !== false);
+    updateFactsSettings({ enabled: next });
+    if (next && !getState().audio.voice) {
+      updateAudioSettings({ voice: true });
+    }
+    syncAudioUI();
+  });
+
+  $('settings-facts-category').addEventListener('change', (e) => {
+    updateFactsSettings({ category: e.target.value });
+    syncAudioUI();
+  });
+
+  $('btn-reset-facts').addEventListener('click', () => {
+    resetSeenFacts();
+    syncFactsProgressUI();
+    showToast('История прослушанных фактов сброшена');
+  });
 
   $('btn-reset-durations').addEventListener('click', () => {
     resetDurations();
